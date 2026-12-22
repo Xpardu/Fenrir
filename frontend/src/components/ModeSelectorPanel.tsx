@@ -119,9 +119,14 @@ export function ModeSelectorPanel() {
             <div className="text-[11px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
               Modlar (15)
             </div>
+            <p className="text-[10px] mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
+              Her seçim karakteri ve çalışma biçimini birlikte ayarlar.
+            </p>
             <div className="space-y-1">
               {UNIFIED_MODES.map((mode) => {
                 const selected = mode.persona === personaMode && mode.work === workMode;
+                const personaLabel = PERSONA_MODES.find(({ id }) => id === mode.persona)?.label ?? mode.persona;
+                const workLabel = WORK_MODES.find(({ id }) => id === mode.work)?.label ?? mode.work;
                 return (
                   <button
                     key={mode.id}
@@ -151,6 +156,9 @@ export function ModeSelectorPanel() {
                         )}
                       </span>
                     </div>
+                    <p className="text-[10px] mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+                      Karakter: {personaLabel} · Çalışma: {workLabel}
+                    </p>
                     <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--color-text-secondary)' }}>
                       {mode.description}
                     </p>

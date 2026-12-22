@@ -49,7 +49,9 @@ impl BaseTool for CalculatorTool {
         {
             return Ok(ToolResult::failure(
                 "calculator",
-                format!("Invalid expression: must be 1..={MAX_EXPRESSION_LEN} printable characters"),
+                format!(
+                    "Invalid expression: must be 1..={MAX_EXPRESSION_LEN} printable characters"
+                ),
             ));
         }
 

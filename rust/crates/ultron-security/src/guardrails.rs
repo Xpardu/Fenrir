@@ -92,10 +92,7 @@ impl<E: InferenceEngine> GuardrailsEngine<E> {
                         Value::String(direction.to_string()),
                     );
                     data.insert("findings".to_string(), Value::Array(finding_dicts));
-                    data.insert(
-                        "mode".to_string(),
-                        Value::String("redact".to_string()),
-                    );
+                    data.insert("mode".to_string(), Value::String("redact".to_string()));
                     bus.publish(EventType::SecurityAlert, data);
                 }
                 Ok(self.redact_text(text))
@@ -108,10 +105,7 @@ impl<E: InferenceEngine> GuardrailsEngine<E> {
                         Value::String(direction.to_string()),
                     );
                     data.insert("findings".to_string(), Value::Array(finding_dicts));
-                    data.insert(
-                        "mode".to_string(),
-                        Value::String("block".to_string()),
-                    );
+                    data.insert("mode".to_string(), Value::String("block".to_string()));
                     bus.publish(EventType::SecurityBlock, data);
                 }
                 Err(UltronError::Security(
@@ -158,8 +152,7 @@ impl<E: InferenceEngine> InferenceEngine for GuardrailsEngine<E> {
         if self.scan_output && !response.content.is_empty() {
             let result = self.scan_text(&response.content);
             if !result.clean() {
-                response.content =
-                    self.handle_findings(&response.content, &result, "output")?;
+                response.content = self.handle_findings(&response.content, &result, "output")?;
             }
         }
 
@@ -229,7 +222,10 @@ impl<E: InferenceEngine> InferenceEngine for GuardrailsEngine<E> {
                     RedactionMode::Block => {
                         if let Some(ref bus) = bus {
                             let mut data = std::collections::HashMap::new();
-                            data.insert("direction".to_string(), Value::String("output".to_string()));
+                            data.insert(
+                                "direction".to_string(),
+                                Value::String("output".to_string()),
+                            );
                             data.insert("findings".to_string(), Value::Array(finding_dicts));
                             data.insert("mode".to_string(), Value::String("block".to_string()));
                             bus.publish(EventType::SecurityBlock, data);
@@ -245,7 +241,10 @@ impl<E: InferenceEngine> InferenceEngine for GuardrailsEngine<E> {
                     RedactionMode::Redact => {
                         if let Some(ref bus) = bus {
                             let mut data = std::collections::HashMap::new();
-                            data.insert("direction".to_string(), Value::String("output".to_string()));
+                            data.insert(
+                                "direction".to_string(),
+                                Value::String("output".to_string()),
+                            );
                             data.insert("findings".to_string(), Value::Array(finding_dicts));
                             data.insert("mode".to_string(), Value::String("redact".to_string()));
                             bus.publish(EventType::SecurityAlert, data);
@@ -256,7 +255,10 @@ impl<E: InferenceEngine> InferenceEngine for GuardrailsEngine<E> {
                     RedactionMode::Warn => {
                         if let Some(ref bus) = bus {
                             let mut data = std::collections::HashMap::new();
-                            data.insert("direction".to_string(), Value::String("output".to_string()));
+                            data.insert(
+                                "direction".to_string(),
+                                Value::String("output".to_string()),
+                            );
                             data.insert("findings".to_string(), Value::Array(finding_dicts));
                             data.insert("mode".to_string(), Value::String("warn".to_string()));
                             bus.publish(EventType::SecurityAlert, data);
@@ -325,8 +327,7 @@ mod tests {
     #[test]
     fn test_guardrails_warn_mode() {
         let engine = MockEngine;
-        let guardrails =
-            GuardrailsEngine::new(engine, RedactionMode::Warn, false, true, None);
+        let guardrails = GuardrailsEngine::new(engine, RedactionMode::Warn, false, true, None);
         let result = guardrails
             .generate(&[Message::user("Hi")], "mock", 0.7, 100, None)
             .unwrap();
@@ -336,8 +337,7 @@ mod tests {
     #[test]
     fn test_guardrails_redact_mode() {
         let engine = MockEngine;
-        let guardrails =
-            GuardrailsEngine::new(engine, RedactionMode::Redact, false, true, None);
+        let guardrails = GuardrailsEngine::new(engine, RedactionMode::Redact, false, true, None);
         let result = guardrails
             .generate(&[Message::user("Hi")], "mock", 0.7, 100, None)
             .unwrap();
@@ -348,8 +348,7 @@ mod tests {
     #[test]
     fn test_guardrails_block_mode() {
         let engine = MockEngine;
-        let guardrails =
-            GuardrailsEngine::new(engine, RedactionMode::Block, false, true, None);
+        let guardrails = GuardrailsEngine::new(engine, RedactionMode::Block, false, true, None);
         let err = guardrails
             .generate(&[Message::user("Hi")], "mock", 0.7, 100, None)
             .unwrap_err();

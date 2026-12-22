@@ -155,7 +155,10 @@ impl ToolExecutor {
             );
             data.insert(
                 "duration_seconds".to_string(),
-                Value::Number(serde_json::Number::from_f64(elapsed.as_secs_f64()).unwrap_or_else(|| serde_json::Number::from(0))),
+                Value::Number(
+                    serde_json::Number::from_f64(elapsed.as_secs_f64())
+                        .unwrap_or_else(|| serde_json::Number::from(0)),
+                ),
             );
             bus.publish(EventType::ToolCallEnd, data);
         }
@@ -202,7 +205,12 @@ mod tests {
             crate::builtin::file_tools::FileReadTool,
         ));
         let err = exec
-            .execute("file_read", &serde_json::json!({"path": "README.md"}), None, None)
+            .execute(
+                "file_read",
+                &serde_json::json!({"path": "README.md"}),
+                None,
+                None,
+            )
             .unwrap_err();
         assert!(matches!(
             err,

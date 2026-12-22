@@ -408,6 +408,17 @@ def test_local_observe_uses_capture_settings(monkeypatch):
         async with create_connected_server_and_client_session(build(session)) as client:
             result = await client.call_tool("freefall_observe", {})
         assert not result.isError
+        metadata = json.loads(result.content[0].text)
+        assert metadata["width"] == 64 and metadata["height"] == 48
+        assert metadata["display"] == {
+            "display_id": 1,
+            "x": 0,
+            "y": 0,
+            "width_pt": 128,
+            "height_pt": 96,
+            "scale": 1,
+            "is_main": True,
+        }
         with Image.open(BytesIO(b64decode(result.content[1].data))) as image:
             assert image.size == (64, 48)
         assert session.capture.fps == cfg.fps

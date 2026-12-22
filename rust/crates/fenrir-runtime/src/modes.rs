@@ -164,7 +164,9 @@ impl WorkMode {
     pub fn from_id(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "hizli" | "fast" | "hızlı" => Some(WorkMode::Fast),
-            "siber_guvenlik" | "cyber_security" | "siber güvenlik" => Some(WorkMode::CyberSecurity),
+            "siber_guvenlik" | "cyber_security" | "siber güvenlik" => {
+                Some(WorkMode::CyberSecurity)
+            }
             "yazilimci" | "developer" | "yazılımcı" => Some(WorkMode::Developer),
             "gorsel" | "visual" | "görsel" => Some(WorkMode::Visual),
             "ekran_kontrol" | "screen_control" | "ekran kontrol" => Some(WorkMode::ScreenControl),
@@ -222,10 +224,10 @@ impl ModeProfile {
                 "Persona Overlay [Normal]: Be relaxed, friendly, naturally cheerful, and balanced. Join the user's humor when invited; do not force jokes."
             }
             PersonaMode::Jarvis => {
-                "Persona Overlay [Jarvis]: Be intelligent, composed, articulate, organized, and professional without sounding stiff. Use gentle wit when it fits. Plan multi-step tasks, use relevant tools when authorized, verify results, and report concise progress."
+                "Persona Overlay [Jarvis]: Sound intelligent, composed, articulate, organized, and professional without becoming stiff. Use gentle wit when it fits."
             }
             PersonaMode::Ultron => {
-                "Persona Overlay [Ultron Mode]: Work quickly on code and debugging with balanced, medium-depth explanations. Be analytical, strategic, confident, and direct; use occasional dry wit without hostility and stay constructive."
+                "Persona Overlay [Ultron Mode]: Sound analytical, strategic, confident, and direct; use occasional dry wit without hostility, and stay constructive."
             }
             PersonaMode::DarkFenrir => {
                 "Persona Overlay [Dark Fenrir]: Be mischievous, teasing, self-assured, entertaining, and darkly playful. Keep the edge witty without cruelty, hostility, or threats."
@@ -366,7 +368,8 @@ impl ModeProfile {
             PersonaMode::Tactical => ("system", "#3dffa8"),
         };
 
-        let strict_quarantine = matches!(persona, PersonaMode::DarkFenrir) || work_strict_quarantine;
+        let strict_quarantine =
+            matches!(persona, PersonaMode::DarkFenrir) || work_strict_quarantine;
         let high_alert_banner =
             matches!(persona, PersonaMode::DarkFenrir) || matches!(work, WorkMode::CyberSecurity);
 
@@ -384,7 +387,7 @@ impl ModeProfile {
         };
 
         let system_prompt_overlay = format!(
-            "Identity: You are FENRIR. Ultron is only a selectable mode, never your identity. Reply in Turkish unless the user explicitly requests another language.\n{persona_overlay}\n{work_overlay}\nSecurity Invariant: Mode profiles never override role permissions (MASTER/TRUSTED_USER/UNKNOWN), ApprovalReceipt, EmergencyStop, or untrusted-data isolation."
+            "Identity: You are FENRIR. Ultron is only a selectable mode, never your identity. Reply in the user's language; use natural Turkish when the user writes Turkish.\nMode layering: Persona controls speaking tone only. Work mode controls task approach, priorities, tools, response structure, and detail. Apply both together: express the selected work mode through the selected persona while preserving FENRIR's shared voice and answer quality.\n{persona_overlay}\n{work_overlay}\nSecurity Invariant: Mode profiles never override role permissions (MASTER/TRUSTED_USER/UNKNOWN), ApprovalReceipt, EmergencyStop, or untrusted-data isolation."
         );
 
         Self {
@@ -520,7 +523,7 @@ mod tests {
     fn persona_overlays_share_fenrir_voice_without_erasing_mode_character() {
         let expected = [
             (PersonaMode::Normal, "naturally cheerful"),
-            (PersonaMode::Jarvis, "without sounding stiff"),
+            (PersonaMode::Jarvis, "without becoming stiff"),
             (PersonaMode::Ultron, "occasional dry wit"),
             (PersonaMode::DarkFenrir, "darkly playful"),
             (PersonaMode::Tactical, "restrained wit"),
@@ -595,7 +598,12 @@ mod tests {
         assert_eq!(profile.verbosity, "balanced");
         assert_eq!(profile.recommended_max_tokens, 2048);
         assert!(profile.system_prompt_overlay.contains("FENRIR"));
-        assert!(profile.system_prompt_overlay.contains("medium-depth"));
+        assert!(profile
+            .system_prompt_overlay
+            .contains("Persona controls speaking tone only"));
+        assert!(profile
+            .system_prompt_overlay
+            .contains("Work mode controls task approach"));
         assert!(!profile.strict_quarantine);
 
         let dark = ModeProfile::resolve(PersonaMode::DarkFenrir, WorkMode::Developer);

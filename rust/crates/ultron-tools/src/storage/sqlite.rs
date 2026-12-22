@@ -1,7 +1,7 @@
 //! SQLite + FTS5 memory backend.
 
 use crate::storage::traits::MemoryBackend;
-use openjarvis_core::{UltronError, RetrievalResult};
+use openjarvis_core::{RetrievalResult, UltronError};
 use parking_lot::Mutex;
 use rusqlite::Connection;
 use serde_json::Value;

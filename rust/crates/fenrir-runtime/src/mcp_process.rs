@@ -79,19 +79,20 @@ impl FreefallMcpConfig {
     /// Loads Freefall MCP configuration from `FENRIR_FREEFALL_PYTHON` or
     /// `FENRIR_FREEFALL_BIN` (fail-closed when unset or invalid).
     pub fn from_env() -> Result<Self, String> {
-        let mut config = if let Some(py) = std::env::var_os("FENRIR_FREEFALL_PYTHON")
-            .filter(|v| !v.is_empty())
+        let mut config = if let Some(py) =
+            std::env::var_os("FENRIR_FREEFALL_PYTHON").filter(|v| !v.is_empty())
         {
             Self::with_python(PathBuf::from(py))?
-        } else if let Some(bin) = std::env::var_os("FENRIR_FREEFALL_BIN")
-            .filter(|v| !v.is_empty())
+        } else if let Some(bin) = std::env::var_os("FENRIR_FREEFALL_BIN").filter(|v| !v.is_empty())
         {
             Self::new(PathBuf::from(bin))?
         } else {
             let candidates = discover_windows_freefall_install();
             let mut found: Option<Self> = None;
             for (bin, home) in candidates {
-                if let Ok(config) = Self::new(&bin).and_then(|config| config.with_working_dir(&home)) {
+                if let Ok(config) =
+                    Self::new(&bin).and_then(|config| config.with_working_dir(&home))
+                {
                     found = Some(config);
                     break;
                 }
@@ -107,9 +108,7 @@ impl FreefallMcpConfig {
             }
         };
 
-        if let Some(home) = std::env::var_os("FENRIR_FREEFALL_HOME")
-            .filter(|v| !v.is_empty())
-        {
+        if let Some(home) = std::env::var_os("FENRIR_FREEFALL_HOME").filter(|v| !v.is_empty()) {
             config = config.with_working_dir(PathBuf::from(home))?;
         }
         Ok(config)
@@ -155,7 +154,9 @@ fn discover_windows_freefall_install() -> Vec<(PathBuf, PathBuf)> {
                 home.join(".venv").join("Scripts").join("freefall.exe"),
                 home,
             ));
-            let Some(parent) = ancestor.parent() else { break };
+            let Some(parent) = ancestor.parent() else {
+                break;
+            };
             ancestor = parent;
         }
     }
@@ -201,7 +202,9 @@ fn attach_kill_on_close_job(child: &Child) -> Option<JobObjectGuard> {
         AssignProcessToJobObject, JobObjectExtendedLimitInformation, SetInformationJobObject,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    };
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -1253,10 +1256,7 @@ mod tests {
         {
             let candidates = discover_windows_freefall_install();
             let discovered = candidates.iter().any(|(bin, home)| {
-                bin.is_absolute()
-                    && bin.is_file()
-                    && home.is_absolute()
-                    && home.is_dir()
+                bin.is_absolute() && bin.is_file() && home.is_absolute() && home.is_dir()
             });
             assert_eq!(FreefallMcpConfig::from_env().is_ok(), discovered);
         }
@@ -1318,7 +1318,10 @@ mod tests {
         };
         let (_cancel_tx, cancel_rx) = watch::channel(false);
         assert!(
-            process.call_untrusted(&bridge, blocked_act, cancel_rx).await.is_err(),
+            process
+                .call_untrusted(&bridge, blocked_act, cancel_rx)
+                .await
+                .is_err(),
             "Unapproved freefall_act must fail closed"
         );
 
@@ -1331,7 +1334,10 @@ mod tests {
         };
         let (_cancel_tx, cancel_rx) = watch::channel(false);
         assert!(
-            process.call_untrusted(&bridge, blocked_unknown, cancel_rx).await.is_err(),
+            process
+                .call_untrusted(&bridge, blocked_unknown, cancel_rx)
+                .await
+                .is_err(),
             "Unknown tool must fail closed"
         );
 

@@ -77,7 +77,10 @@ impl McpServer {
             .cloned()
             .unwrap_or(serde_json::json!({}));
 
-        match self.executor.execute(name, &arguments, Some(&self.default_caller_id), None) {
+        match self
+            .executor
+            .execute(name, &arguments, Some(&self.default_caller_id), None)
+        {
             Ok(result) => McpResponse::success(
                 id,
                 serde_json::json!({
@@ -112,7 +115,11 @@ impl McpServer {
                 serde_json::to_string(&response).unwrap_or_default()
             }
             Err(_) => {
-                let resp = McpResponse::error(Value::Null, -32700, "Parse error: invalid JSON-RPC payload");
+                let resp = McpResponse::error(
+                    Value::Null,
+                    -32700,
+                    "Parse error: invalid JSON-RPC payload",
+                );
                 serde_json::to_string(&resp).unwrap_or_default()
             }
         }

@@ -162,14 +162,7 @@ impl AuditLogger {
                     );
                     hex_sha256(&hash_input)
                 }
-                2 => hash_row_v2(
-                    &stored_prev,
-                    ts,
-                    &etype,
-                    &fj,
-                    &preview_str,
-                    &action_str,
-                ),
+                2 => hash_row_v2(&stored_prev, ts, &etype, &fj, &preview_str, &action_str),
                 _ => return Ok((false, Some(rid))),
             };
             if computed != stored_hash {
@@ -380,7 +373,10 @@ mod tests {
             )",
         )
         .unwrap();
-        let v1_input = format!("|{}|{}|{}|{}|{}", 100.0_f64, "ToolBlocked", "[]", "a|b", "c");
+        let v1_input = format!(
+            "|{}|{}|{}|{}|{}",
+            100.0_f64, "ToolBlocked", "[]", "a|b", "c"
+        );
         let v1_hash = hex_sha256(&v1_input);
         conn.execute(
             "INSERT INTO security_events (timestamp, event_type, findings_json, content_preview, action_taken, row_hash, prev_hash)

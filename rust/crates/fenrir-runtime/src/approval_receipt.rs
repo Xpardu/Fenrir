@@ -8,9 +8,9 @@
 
 use crate::computer_use::{PlanFingerprint, WindowIdentity};
 use crate::mcp_bridge::FenrirUserRole;
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::Path;
@@ -128,10 +128,7 @@ impl ApprovalReceiptVerifier {
         Self::with_max_ttl(secret, DEFAULT_MAX_RECEIPT_TTL_MS)
     }
 
-    pub fn with_max_ttl(
-        secret: std::sync::Arc<ApprovalReceiptSecret>,
-        max_ttl_ms: u64,
-    ) -> Self {
+    pub fn with_max_ttl(secret: std::sync::Arc<ApprovalReceiptSecret>, max_ttl_ms: u64) -> Self {
         Self {
             secret,
             max_ttl_ms: max_ttl_ms.max(1),
@@ -213,7 +210,9 @@ impl ApprovalReceiptVerifier {
             return Err("Approval receipt nonce must contain 16-128 safe ASCII characters".into());
         }
         if !window_identity.is_complete() {
-            return Err("WindowIdentity must be complete before issuing an approval receipt".into());
+            return Err(
+                "WindowIdentity must be complete before issuing an approval receipt".into(),
+            );
         }
         if expires_at_ms <= issued_at_ms {
             return Err("Approval receipt expiration must follow issuance time".into());
@@ -346,7 +345,9 @@ impl ApprovalReceiptVerifier {
                 params![expected.now_ms as i64],
             );
             let count: i64 = conn
-                .query_row("SELECT COUNT(*) FROM consumed_approval_nonces", [], |r| r.get(0))
+                .query_row("SELECT COUNT(*) FROM consumed_approval_nonces", [], |r| {
+                    r.get(0)
+                })
                 .map_err(|_| "Could not inspect persistent nonce store".to_string())?;
             if count as usize >= MAX_CONSUMED_NONCES {
                 return Err("Persistent nonce store capacity reached; fail closed".into());
@@ -469,7 +470,10 @@ fn canonical_signing_payload(
     push_lp(&mut out, &window.pid.unwrap_or_default().to_le_bytes());
     push_lp(
         &mut out,
-        &window.process_creation_time.unwrap_or_default().to_le_bytes(),
+        &window
+            .process_creation_time
+            .unwrap_or_default()
+            .to_le_bytes(),
     );
     push_lp(
         &mut out,
@@ -604,7 +608,10 @@ mod tests {
     }
 
     fn verifier() -> ApprovalReceiptVerifier {
-        let secret = ApprovalReceiptSecret::from_bytes(core::array::from_fn(|i| (i as u8).wrapping_mul(7).wrapping_add(0x5a))).unwrap();
+        let secret = ApprovalReceiptSecret::from_bytes(core::array::from_fn(|i| {
+            (i as u8).wrapping_mul(7).wrapping_add(0x5a)
+        }))
+        .unwrap();
         ApprovalReceiptVerifier::new(secret)
     }
 
@@ -777,7 +784,10 @@ mod tests {
 
     #[test]
     fn secret_debug_is_redacted() {
-        let secret = ApprovalReceiptSecret::from_bytes(core::array::from_fn(|i| (i as u8).wrapping_mul(13).wrapping_add(0x11))).unwrap();
+        let secret = ApprovalReceiptSecret::from_bytes(core::array::from_fn(|i| {
+            (i as u8).wrapping_mul(13).wrapping_add(0x11)
+        }))
+        .unwrap();
         let dbg = format!("{secret:?}");
         assert!(dbg.contains("REDACTED"));
         assert!(!dbg.contains("17"));
@@ -843,12 +853,8 @@ mod tests {
         assert!(v1.verify_and_consume(&receipt, &req).is_ok());
         drop(v1);
 
-        let v2 = ApprovalReceiptVerifier::new_persistent(
-            secret,
-            &path,
-            DEFAULT_MAX_RECEIPT_TTL_MS,
-        )
-        .unwrap();
+        let v2 = ApprovalReceiptVerifier::new_persistent(secret, &path, DEFAULT_MAX_RECEIPT_TTL_MS)
+            .unwrap();
         assert!(v2.is_nonce_consumed("nonce-persist-0123456789"));
         assert!(v2.verify_and_consume(&receipt, &req).is_err());
         let _ = std::fs::remove_file(path);

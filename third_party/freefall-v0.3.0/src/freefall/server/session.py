@@ -1743,6 +1743,9 @@ class Session:
                 f = self.ring.newest()
                 return dict(
                     jpeg=f.b64(),
+                    width=f.width,
+                    height=f.height,
+                    display=asdict(f.display) if f.display is not None else None,
                     seq=f.seq,
                     label=self.status,
                     mode=self.mode,

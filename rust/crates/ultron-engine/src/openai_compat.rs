@@ -79,7 +79,9 @@ impl OpenAICompatEngine {
         if let Some(ref key) = self.api_key {
             let trimmed = key.trim();
             if !trimmed.is_empty() && !trimmed.contains('\r') && !trimmed.contains('\n') {
-                if let Ok(mut hv) = reqwest::header::HeaderValue::from_str(&format!("Bearer {trimmed}")) {
+                if let Ok(mut hv) =
+                    reqwest::header::HeaderValue::from_str(&format!("Bearer {trimmed}"))
+                {
                     hv.set_sensitive(true);
                     headers.insert(reqwest::header::AUTHORIZATION, hv);
                 }

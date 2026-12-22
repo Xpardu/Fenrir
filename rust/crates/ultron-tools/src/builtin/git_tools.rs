@@ -42,9 +42,7 @@ fn run_git(args: &[&str], cwd: Option<&str>) -> Result<String, String> {
         cmd.current_dir(canonical);
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Failed to run git: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("Failed to run git: {e}"))?;
 
     let stdout_handle = child
         .stdout
@@ -166,7 +164,10 @@ impl BaseTool for GitLogTool {
     }
     fn execute(&self, params: &Value) -> Result<ToolResult, UltronError> {
         let cwd = params["cwd"].as_str();
-        let n = params["n"].as_i64().unwrap_or(10).clamp(1, MAX_GIT_LOG_COUNT);
+        let n = params["n"]
+            .as_i64()
+            .unwrap_or(10)
+            .clamp(1, MAX_GIT_LOG_COUNT);
         match run_git(&["log", "--oneline", &format!("-{n}")], cwd) {
             Ok(output) => Ok(ToolResult::success("git_log", output)),
             Err(e) => Ok(ToolResult::failure("git_log", e)),

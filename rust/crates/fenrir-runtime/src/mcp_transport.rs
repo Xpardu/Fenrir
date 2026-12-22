@@ -134,7 +134,10 @@ mod tests {
             .is_err());
         for _ in 0..5 {
             assert!(transport
-                .validate_http("127.0.0.1", Some("Bearer WRONG-TOKEN-WITH-NO-SENSITIVE-VALUES"))
+                .validate_http(
+                    "127.0.0.1",
+                    Some("Bearer WRONG-TOKEN-WITH-NO-SENSITIVE-VALUES")
+                )
                 .is_err());
         }
         // Locked out even if the valid token is supplied immediately after 5 failures.

@@ -46,12 +46,18 @@ impl WindowIdentity {
             &mut hasher,
             &self.process_creation_time.unwrap_or_default().to_le_bytes(),
         );
-        update_lp(&mut hasher, self.app_id.as_deref().unwrap_or_default().as_bytes());
+        update_lp(
+            &mut hasher,
+            self.app_id.as_deref().unwrap_or_default().as_bytes(),
+        );
         update_lp(
             &mut hasher,
             self.session_id.as_deref().unwrap_or_default().as_bytes(),
         );
-        update_lp(&mut hasher, self.title.as_deref().unwrap_or_default().as_bytes());
+        update_lp(
+            &mut hasher,
+            self.title.as_deref().unwrap_or_default().as_bytes(),
+        );
         hex_sha256(&hasher.finalize())
     }
 }
@@ -251,9 +257,7 @@ impl FreefallCommand {
                 from_y,
                 to_x,
                 to_y,
-            } => {
-                format!("drag {from_x},{from_y} to {to_x},{to_y}")
-            }
+            } => format!("drag {from_x},{from_y} to {to_x},{to_y}"),
             Self::Scroll { x, y, delta } => format!("scroll {delta} at {x},{y}"),
             Self::TypeText { text } => format!("type {} characters", text.chars().count()),
             Self::PressKey { keys } => format!("press key combination {keys}"),
@@ -267,13 +271,11 @@ impl FreefallCommand {
                 y,
                 width,
                 height,
-            } => {
-                format!("inspect region {x},{y} {width}x{height}")
-            }
+            } => format!("inspect region {x},{y} {width}x{height}"),
             Self::OpenTarget { target } => format!("open target {target}"),
             Self::FindElement { instruction } => format!("find element: {instruction}"),
             Self::GuideMark { x, y, label } => format!("guide mark {x},{y}: {label}"),
-            Self::TaskStatus => "query task status".into(),
+            Self::TaskStatus => String::from("query task status"),
         }
     }
 }
@@ -747,7 +749,10 @@ pub fn is_blocked_windows_key_combo(keys: &str) -> bool {
         .collect();
 
     if tokens.is_empty() {
-        let compact = keys.trim().to_ascii_lowercase().replace([' ', '_', '+'], "");
+        let compact = keys
+            .trim()
+            .to_ascii_lowercase()
+            .replace([' ', '_', '+'], "");
         return matches!(
             compact.as_str(),
             "ctrlaltdelete"
@@ -772,9 +777,9 @@ pub fn is_blocked_windows_key_combo(keys: &str) -> bool {
         &["ctrl", "shift", "delete"],
     ];
 
-    blocked_sets.iter().any(|combo| {
-        combo.len() == tokens.len() && combo.iter().all(|k| tokens.contains(*k))
-    })
+    blocked_sets
+        .iter()
+        .any(|combo| combo.len() == tokens.len() && combo.iter().all(|k| tokens.contains(*k)))
 }
 
 #[derive(Debug, Clone, Default)]

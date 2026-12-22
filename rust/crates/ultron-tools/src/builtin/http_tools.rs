@@ -53,7 +53,13 @@ fn is_forbidden_request_header(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     matches!(
         lower.as_str(),
-        "host" | "content-length" | "transfer-encoding" | "connection" | "upgrade" | "te" | "trailer"
+        "host"
+            | "content-length"
+            | "transfer-encoding"
+            | "connection"
+            | "upgrade"
+            | "te"
+            | "trailer"
     ) || lower.starts_with("proxy-")
         || lower.starts_with("sec-")
 }
@@ -143,7 +149,10 @@ impl BaseTool for HttpRequestTool {
                 let _ = resp.take(MAX_RESPONSE_BYTES as u64).read_to_end(&mut buf);
                 let body = String::from_utf8_lossy(&buf);
                 let truncated = if body.len() > MAX_DISPLAY_BYTES {
-                    format!("{}...(truncated)", truncate_utf8_safe(&body, MAX_DISPLAY_BYTES))
+                    format!(
+                        "{}...(truncated)",
+                        truncate_utf8_safe(&body, MAX_DISPLAY_BYTES)
+                    )
                 } else {
                     body.into_owned()
                 };

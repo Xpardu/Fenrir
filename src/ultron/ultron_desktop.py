@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import collections
 import ctypes
+import importlib
 import json
 import logging
 import os
@@ -338,10 +339,16 @@ class Mouth:
         return ultron_voice.synth(text, self.s.get("voice") or None)
 
     def _local(self, text: str, gen: int) -> None:
-        import comtypes.client
+        import importlib
+
+        try:
+            comtypes_client = importlib.import_module("comtypes.client")
+        except ImportError:
+            log.warning("Offline voice unavailable: comtypes is not installed")
+            return
 
         if self._sapi is None:
-            self._sapi = comtypes.client.CreateObject("SAPI.SpVoice")
+            self._sapi = comtypes_client.CreateObject("SAPI.SpVoice")
         self._sapi.Speak(text, 1)  # async
         while gen == self.gen and not self._sapi.WaitUntilDone(100):
             pass
@@ -363,10 +370,21 @@ class Mouth:
             self.ready.put((gen, text, audio))
 
     def _loop(self) -> None:
-        import comtypes
-        import sounddevice as sd
+        import importlib
 
-        comtypes.CoInitialize()
+        try:
+            comtypes = importlib.import_module("comtypes")
+            comtypes.CoInitialize()
+        except ImportError:
+            comtypes = None
+            log.warning("COM voice initialization unavailable: comtypes is not installed")
+
+        try:
+            sd = importlib.import_module("sounddevice")
+        except ImportError:
+            sd = None
+            log.warning("Audio playback unavailable: sounddevice is not installed")
+
         while True:
             gen, text, audio = self.ready.get()
             if gen != self.gen:
@@ -728,7 +746,13 @@ def open_hud() -> None:
 
 def orb_frames(state: str, size: int):
     """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py)."""
-    from PIL import Image, ImageOps, ImageSequence
+    try:
+        Image = importlib.import_module("PIL.Image")
+        ImageOps = importlib.import_module("PIL.ImageOps")
+        ImageSequence = importlib.import_module("PIL.ImageSequence")
+    except ImportError:
+        log.warning("Pillow is not installed; the desktop orb is unavailable")
+        return []
 
     look = {"follow": "hearing", "starting": "idle", "paused": "idle"}.get(state, state)
     frames = []
@@ -872,13 +896,16 @@ class Widget:
             self.shown = visible
         if visible:
             self.win.attributes("-topmost", True, "-alpha", self.ALPHA[state])
-            from PIL import ImageTk
+            try:
+                ImageTk = importlib.import_module("PIL.ImageTk")
+            except ImportError:
+                ImageTk = None
 
             for st in (
                 state,
                 "idle",
             ):  # the idle look stands in until this state's frames are drawn
-                if st not in self.frames and st in self.pil:
+                if ImageTk is not None and st not in self.frames and st in self.pil:
                     self.frames[st] = [ImageTk.PhotoImage(f) for f in self.pil[st]]
             frames = self.frames.get(state) or self.frames.get("idle")
             if frames:
@@ -930,7 +957,12 @@ class UltronApp:
         self.done = False
 
     def _image(self, rgb):
-        from PIL import Image, ImageDraw
+        try:
+            Image = importlib.import_module("PIL.Image")
+            ImageDraw = importlib.import_module("PIL.ImageDraw")
+        except ImportError:
+            log.warning("Pillow is not installed; the tray icon is unavailable")
+            return None
 
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
@@ -983,8 +1015,14 @@ class UltronApp:
         return fn
 
     def menu(self):
-        import pystray
-        from pystray import MenuItem as Item
+        try:
+            pystray = importlib.import_module("pystray")
+            Item = pystray.MenuItem
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                "The desktop tray requires the 'pystray' package. "
+                "Install the project's desktop dependencies and try again."
+            ) from exc
 
         mics = [
             Item(
@@ -1042,7 +1080,13 @@ class UltronApp:
         self.mouth.say("Ultron online.")
 
     def run(self) -> None:
-        import pystray
+        try:
+            pystray = importlib.import_module("pystray")
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                "The desktop tray requires the 'pystray' package. "
+                "Install the project's desktop dependencies and try again."
+            ) from exc
 
         self.icon = pystray.Icon(
             "ultron",

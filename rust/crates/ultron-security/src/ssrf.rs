@@ -149,13 +149,13 @@ pub fn resolve_and_check_ssrf(url_str: &str) -> Result<Vec<std::net::SocketAddr>
         other => return Err(format!("Blocked URL scheme: {other}")),
     }
 
-    let host = parsed.host().ok_or_else(|| "No hostname in URL".to_string())?;
+    let host = parsed
+        .host()
+        .ok_or_else(|| "No hostname in URL".to_string())?;
 
     let literal_ip: Option<IpAddr> = match &host {
         url::Host::Ipv4(v4) => Some(IpAddr::V4(*v4)),
-        url::Host::Ipv6(v6) => Some(
-            embedded_ipv4(v6).map(IpAddr::V4).unwrap_or(IpAddr::V6(*v6)),
-        ),
+        url::Host::Ipv6(v6) => Some(embedded_ipv4(v6).map(IpAddr::V4).unwrap_or(IpAddr::V6(*v6))),
         url::Host::Domain(_) => None,
     };
 
@@ -420,7 +420,10 @@ mod tests {
             "data:text/plain,hello",
         ] {
             let err = check_ssrf(url).expect("scheme must be blocked");
-            assert!(err.contains("Blocked URL scheme") || err.contains("No hostname"), "{url}: {err}");
+            assert!(
+                err.contains("Blocked URL scheme") || err.contains("No hostname"),
+                "{url}: {err}"
+            );
         }
     }
 

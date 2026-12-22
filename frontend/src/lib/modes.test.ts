@@ -25,6 +25,12 @@ describe('FENRIR dual-layer modes', () => {
   it('offers 15 distinct combined presets and preserves the named character modes', () => {
     expect(UNIFIED_MODES).toHaveLength(15);
     expect(new Set(UNIFIED_MODES.map(({ persona, work }) => `${persona}:${work}`)).size).toBe(15);
+    expect(UNIFIED_MODES.every(({ category }) => category === 'Karakter + Çalışma biçimi')).toBe(true);
+    for (const mode of UNIFIED_MODES) {
+      const profile = resolveLocalModeProfile(mode.persona, mode.work);
+      expect(profile.persona_label).toBe(PERSONA_MODES.find(({ id }) => id === mode.persona)?.label);
+      expect(profile.work_label).toBe(WORK_MODES.find(({ id }) => id === mode.work)?.label);
+    }
     expect(findUnifiedMode('ultron', 'yazilimci')?.label).toBe('Ultron Mode');
     expect(findUnifiedMode('dark_fenrir', 'hizli')?.label).toBe('Dark Fenrir');
     expect(findUnifiedMode('dark_fenrir', 'gizlilik')?.work).toBe('gizlilik');
@@ -41,9 +47,12 @@ describe('FENRIR dual-layer modes', () => {
     const profile = resolveLocalModeProfile('ultron', 'yazilimci');
     expect(profile.system_prompt_overlay).toContain('You are FENRIR');
     expect(profile.system_prompt_overlay).toContain('Ultron is only a selectable mode');
-    expect(profile.persona_description).toContain('orta derinlikte');
+    expect(profile.persona_description).toContain('Analitik');
+    expect(profile.work_description).toContain('Kod');
     expect(profile.system_prompt_overlay).toContain('Do not mistake every sentence');
     expect(profile.system_prompt_overlay).toContain('humor must not obscure warnings');
+    expect(profile.system_prompt_overlay).toContain('Persona controls speaking tone only');
+    expect(profile.system_prompt_overlay).toContain('Work mode controls task approach');
     expect(profile.verbosity).toBe('balanced');
     expect(profile.recommended_max_tokens).toBe(2048);
   });
@@ -56,11 +65,12 @@ describe('FENRIR dual-layer modes', () => {
     for (const profile of profiles) {
       expect(profile.system_prompt_overlay).toContain('cheerful, energetic, warm');
       expect(profile.system_prompt_overlay).toContain('Do not greet or introduce yourself');
-      expect(profile.system_prompt_overlay).toContain('never FENRIR’s identity');
+      expect(profile.system_prompt_overlay).toContain('Persona controls speaking tone only');
+      expect(profile.system_prompt_overlay).toContain('preserving FENRIR’s shared voice');
     }
 
     expect(resolveLocalModeProfile('jarvis', 'hizli').persona_description).toContain('profesyonel');
-    expect(resolveLocalModeProfile('ultron', 'hizli').persona_description).toContain('analitik');
+    expect(resolveLocalModeProfile('ultron', 'hizli').persona_description).toContain('Analitik');
     expect(resolveLocalModeProfile('dark_fenrir', 'hizli').persona_description).toContain('Muzip');
     expect(resolveLocalModeProfile('tactical', 'hizli').persona_description).toContain('Disiplinli');
   });

@@ -7,7 +7,7 @@ use super::hybrid::HybridMemory;
 use super::knowledge_graph::KnowledgeGraphMemory;
 use super::sqlite::SQLiteMemory;
 use super::traits::MemoryBackend;
-use openjarvis_core::{UltronError, RetrievalResult};
+use openjarvis_core::{RetrievalResult, UltronError};
 use serde_json::Value;
 
 /// Closed enum of all supported memory/storage backends.
@@ -47,11 +47,7 @@ impl MemoryBackend for MemoryBackendEnum {
         delegate_memory!(self, store, content, source, metadata)
     }
 
-    fn retrieve(
-        &self,
-        query: &str,
-        top_k: usize,
-    ) -> Result<Vec<RetrievalResult>, UltronError> {
+    fn retrieve(&self, query: &str, top_k: usize) -> Result<Vec<RetrievalResult>, UltronError> {
         delegate_memory!(self, retrieve, query, top_k)
     }
 

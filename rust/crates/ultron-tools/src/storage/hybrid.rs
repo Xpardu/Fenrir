@@ -11,7 +11,7 @@
 //! of the document in backend `i`'s result list (or absent if not returned).
 
 use crate::storage::traits::MemoryBackend;
-use openjarvis_core::{UltronError, RetrievalResult};
+use openjarvis_core::{RetrievalResult, UltronError};
 use std::collections::HashMap;
 
 /// Default RRF smoothing constant.
@@ -92,11 +92,7 @@ impl MemoryBackend for HybridMemory {
         Ok(last_id)
     }
 
-    fn retrieve(
-        &self,
-        query: &str,
-        top_k: usize,
-    ) -> Result<Vec<RetrievalResult>, UltronError> {
+    fn retrieve(&self, query: &str, top_k: usize) -> Result<Vec<RetrievalResult>, UltronError> {
         // Ask each backend for a generous number of results to give RRF enough data.
         let fetch_k = top_k * 3;
         let mut per_backend: Vec<Vec<RetrievalResult>> = Vec::with_capacity(self.backends.len());
@@ -125,10 +121,7 @@ impl MemoryBackend for HybridMemory {
 
     fn count(&self) -> Result<usize, UltronError> {
         // Return count from the first backend (all should be in sync after store/delete).
-        self.backends
-            .first()
-            .map(|b| b.count())
-            .unwrap_or(Ok(0))
+        self.backends.first().map(|b| b.count()).unwrap_or(Ok(0))
     }
 }
 

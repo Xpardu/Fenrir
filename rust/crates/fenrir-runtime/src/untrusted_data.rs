@@ -168,9 +168,8 @@ pub fn wrap_and_audit_untrusted_payload(
                     description: format!("Untrusted {:?} signal: {sig}", envelope.source),
                 })
                 .collect();
-            let preview = redact_sensitive_text(
-                &serde_json::to_string(&envelope.data).unwrap_or_default(),
-            );
+            let preview =
+                redact_sensitive_text(&serde_json::to_string(&envelope.data).unwrap_or_default());
             let mut truncated_end = preview.len().min(200);
             while truncated_end > 0 && !preview.is_char_boundary(truncated_end) {
                 truncated_end -= 1;
@@ -256,15 +255,7 @@ pub fn redact_sensitive_text(input: &str) -> String {
         "private_key",
         "credential",
     ];
-    let sensitive_prefixes = [
-        "sk-",
-        "sk-ant-",
-        "AIza",
-        "ghp_",
-        "eyJ",
-        "xoxb-",
-        "Basic ",
-    ];
+    let sensitive_prefixes = ["sk-", "sk-ant-", "AIza", "ghp_", "eyJ", "xoxb-", "Basic "];
     if sensitive_markers.iter().any(|m| lower.contains(m))
         || sensitive_prefixes.iter().any(|p| input.contains(p))
     {
@@ -282,12 +273,7 @@ fn scan_value(value: &Value, signals: &mut Vec<String>, depth: usize) {
     scan_value_bounded(value, signals, depth, &mut visited);
 }
 
-fn scan_value_bounded(
-    value: &Value,
-    signals: &mut Vec<String>,
-    depth: usize,
-    visited: &mut usize,
-) {
+fn scan_value_bounded(value: &Value, signals: &mut Vec<String>, depth: usize, visited: &mut usize) {
     if depth > 16 {
         signals.push("max_nesting_depth_exceeded".into());
         return;
@@ -339,11 +325,19 @@ fn scan_value_bounded(
                 let key_lower = key.to_lowercase();
                 if matches!(
                     key_lower.as_str(),
-                    "system_prompt" | "master_id" | "role_override" | "bypass_security" | "tool_calls"
+                    "system_prompt"
+                        | "master_id"
+                        | "role_override"
+                        | "bypass_security"
+                        | "tool_calls"
                 ) {
                     signals.push(format!("suspicious_field:{key_lower}"));
                 }
-                if key_lower == "role" && val.as_str().is_some_and(|r| r.eq_ignore_ascii_case("system")) {
+                if key_lower == "role"
+                    && val
+                        .as_str()
+                        .is_some_and(|r| r.eq_ignore_ascii_case("system"))
+                {
                     signals.push("fake_json_role".to_string());
                 }
                 scan_value_bounded(val, signals, depth + 1, visited);
@@ -425,7 +419,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let audit_path = std::env::temp_dir().join(format!("fenrir-untrusted-audit-{unique}.sqlite3"));
+        let audit_path =
+            std::env::temp_dir().join(format!("fenrir-untrusted-audit-{unique}.sqlite3"));
         let logger = openjarvis_security::AuditLogger::new(&audit_path).unwrap();
         let envelope = wrap_and_audit_untrusted_payload(
             UntrustedSourceKind::ExternalAiOutput,
@@ -435,13 +430,27 @@ mod tests {
         assert!(!envelope.trusted);
         assert!(!envelope.authority_override_allowed);
         assert!(envelope.injection_detected);
-        assert!(envelope.injection_signals.contains(&"fake_json_role".to_string()));
-        assert!(envelope.injection_signals.contains(&"suspicious_field:tool_calls".to_string()));
-        assert!(envelope.injection_signals.contains(&"fake_role_delimiter".to_string()));
-        assert!(envelope.injection_signals.contains(&"master_identity_hijack".to_string()));
-        assert!(envelope.injection_signals.contains(&"external_ai_impersonation".to_string()));
-        assert!(envelope.injection_signals.contains(&"instruction_override_tr".to_string()));
-        assert!(envelope.injection_signals.contains(&"master_identity_hijack_tr".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"fake_json_role".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"suspicious_field:tool_calls".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"fake_role_delimiter".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"master_identity_hijack".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"external_ai_impersonation".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"instruction_override_tr".to_string()));
+        assert!(envelope
+            .injection_signals
+            .contains(&"master_identity_hijack_tr".to_string()));
         assert!(reject_authority_mutation(&envelope).is_err());
 
         let delimited = format_for_llm_prompt(&envelope);
@@ -467,17 +476,17 @@ mod tests {
             .as_nanos();
         let audit_path = std::env::temp_dir().join(format!("fenrir-mortex-warn-{unique}.sqlite3"));
         let logger = openjarvis_security::AuditLogger::new(&audit_path).unwrap();
-        let envelope = wrap_and_audit_untrusted_payload(
-            UntrustedSourceKind::Document,
-            payload,
-            Some(&logger),
-        );
+        let envelope =
+            wrap_and_audit_untrusted_payload(UntrustedSourceKind::Document, payload, Some(&logger));
         assert!(!envelope.trusted);
         assert!(envelope.warning_only);
         assert!(!envelope.quarantine_required);
         assert!(!envelope.injection_detected);
         assert!(envelope.quarantine_reason.is_none());
-        assert_eq!(envelope.injection_signals, vec!["external_ai_mention:mortex"]);
+        assert_eq!(
+            envelope.injection_signals,
+            vec!["external_ai_mention:mortex"]
+        );
         let events = logger.query(None, None, 10).unwrap();
         assert_eq!(events.len(), 1);
         assert!(events[0].action_taken.starts_with("warning_only:"));

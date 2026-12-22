@@ -2,4 +2,4 @@
 # uuid 1.27 requires Rust 1.89.
 [toolchain]
 channel = "1.89"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "rust-analyzer"]

@@ -1,6 +1,6 @@
 //! Learning trait definitions.
 
-use openjarvis_core::{UltronError, RoutingContext};
+use openjarvis_core::{RoutingContext, UltronError};
 use openjarvis_traces::TraceStore;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -11,8 +11,5 @@ pub trait RouterPolicy: Send + Sync {
 
 pub trait LearningPolicy: Send + Sync {
     fn target(&self) -> &str;
-    fn update(
-        &self,
-        trace_store: &TraceStore,
-    ) -> Result<HashMap<String, Value>, UltronError>;
+    fn update(&self, trace_store: &TraceStore) -> Result<HashMap<String, Value>, UltronError>;
 }

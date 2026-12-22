@@ -12,7 +12,9 @@
 //!   anti-spoof voice/face engine is integrated, `UnconfiguredBiometricProvider`
 //!   always fails closed.
 
-use crate::approval_receipt::{constant_time_eq, hmac_sha256, os_csprng_fill, ApprovalReceiptSecret};
+use crate::approval_receipt::{
+    constant_time_eq, hmac_sha256, os_csprng_fill, ApprovalReceiptSecret,
+};
 use crate::mcp_bridge::{FenrirUserRole, McpPrincipal};
 use crate::untrusted_data::redact_sensitive_text;
 use openjarvis_security::types::{SecurityEvent, SecurityEventType};
@@ -203,7 +205,9 @@ pub fn validate_biometric_outcome(
     if !outcome.metadata.liveness_passed {
         return Err("Biometric verification rejected: liveness/anti-spoof failed".into());
     }
-    if outcome.metadata.spoof_score.is_nan() || outcome.metadata.spoof_score > MAX_ALLOWED_SPOOF_SCORE {
+    if outcome.metadata.spoof_score.is_nan()
+        || outcome.metadata.spoof_score > MAX_ALLOWED_SPOOF_SCORE
+    {
         return Err("Biometric verification rejected: spoof score exceeds threshold".into());
     }
     if outcome.metadata.synthetic_audio_score.is_nan()
@@ -231,7 +235,9 @@ pub fn validate_biometric_outcome(
     if (outcome.resolved_role == FenrirUserRole::Master || require_master_step_up)
         && outcome.method != AuthMethod::LocalMultiFactorBiometric
     {
-        return Err("MASTER authentication requires local multi-factor biometric verification".into());
+        return Err(
+            "MASTER authentication requires local multi-factor biometric verification".into(),
+        );
     }
     Ok(())
 }
@@ -259,10 +265,7 @@ pub trait LocalBiometricProvider: Send + Sync {
         require_master_step_up: bool,
     ) -> Result<BiometricVerificationOutcome, String>;
 
-    fn enroll_encrypted(
-        &self,
-        template: EncryptedBiometricTemplate,
-    ) -> Result<(), String>;
+    fn enroll_encrypted(&self, template: EncryptedBiometricTemplate) -> Result<(), String>;
 }
 
 /// Fail-closed default provider used until a real local biometric engine is
@@ -291,7 +294,10 @@ impl LocalBiometricProvider for UnconfiguredBiometricProvider {
     }
 
     fn enroll_encrypted(&self, _template: EncryptedBiometricTemplate) -> Result<(), String> {
-        Err("Local biometric enrollment is unavailable until a real local provider is configured".into())
+        Err(
+            "Local biometric enrollment is unavailable until a real local provider is configured"
+                .into(),
+        )
     }
 }
 
@@ -359,8 +365,14 @@ impl SessionManager {
                     },
                     timestamp: now_ms() as f64 / 1000.0,
                     findings: Vec::new(),
-                    content_preview: format!("auth:{action} user={safe_user} role={role:?} {safe_detail}"),
-                    action_taken: if is_blocked { "blocked".into() } else { action.into() },
+                    content_preview: format!(
+                        "auth:{action} user={safe_user} role={role:?} {safe_detail}"
+                    ),
+                    action_taken: if is_blocked {
+                        "blocked".into()
+                    } else {
+                        action.into()
+                    },
                 };
                 let _ = logger.log(&event);
             }
@@ -607,9 +619,10 @@ impl SessionManager {
         if state.revoked_session_ids.len() >= MAX_REVOKED_SESSIONS {
             return Err("Revocation list capacity exceeded (fail-closed)".into());
         }
-        state
-            .revoked_session_ids
-            .insert(session_id.to_string(), now.saturating_add(MAX_SESSION_TTL_MS));
+        state.revoked_session_ids.insert(
+            session_id.to_string(),
+            now.saturating_add(MAX_SESSION_TTL_MS),
+        );
         state.active_by_user.retain(|_, sessions| {
             sessions.remove(session_id);
             !sessions.is_empty()
@@ -630,7 +643,12 @@ impl SessionManager {
                     "explicit revocation",
                 );
                 drop(state);
-                self.persist_hash_audit("session_revoked", &p.user_id, p.role, "explicit revocation");
+                self.persist_hash_audit(
+                    "session_revoked",
+                    &p.user_id,
+                    p.role,
+                    "explicit revocation",
+                );
                 return Ok(());
             }
         }
@@ -963,7 +981,9 @@ mod tests {
     #[test]
     fn unconfigured_biometric_provider_fails_closed() {
         let mgr = test_manager();
-        assert!(mgr.authenticate_local_biometric(Some("master-root"), true).is_err());
+        assert!(mgr
+            .authenticate_local_biometric(Some("master-root"), true)
+            .is_err());
         assert_eq!(mgr.active_principal().role, FenrirUserRole::Unknown);
     }
 
@@ -1008,7 +1028,9 @@ mod tests {
         assert_eq!(mgr.active_principal().role, FenrirUserRole::Unknown);
 
         // Short passphrase must be rejected.
-        assert!(mgr.setup_master_passphrase(&cred_path, "master", "12345").is_err());
+        assert!(mgr
+            .setup_master_passphrase(&cred_path, "master", "12345")
+            .is_err());
         assert!(!cred_path.exists());
 
         // First setup succeeds and issues MASTER session.
@@ -1055,7 +1077,9 @@ mod tests {
         mgr.logout().unwrap();
 
         for _ in 0..MASTER_MAX_FAILED_ATTEMPTS {
-            assert!(mgr.login_master_passphrase(&cred_path, "wrong-pin").is_err());
+            assert!(mgr
+                .login_master_passphrase(&cred_path, "wrong-pin")
+                .is_err());
         }
         let status = mgr.master_auth_status(&cred_path);
         assert!(status.locked_remaining_secs > 0);

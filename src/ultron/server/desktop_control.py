@@ -5,9 +5,8 @@ tree screen readers use: every button's name and on-screen rectangle), then
 moves the real mouse there and clicks, like a person would. That also works on
 the browser's own prompts (e.g. Edge's "Open DevTools?") and native apps.
 
-Safety (OWASP LLM06): clicking anything that sounds destructive or outbound
-(delete, send, buy, install, ...) and risky key combos (Alt+F4, Shift+Delete,
-...) are only *prepared* ({"confirm": ...}) and run after the user's "yes".
+Safety (OWASP LLM06): every desktop input is prepared and run only after the
+user's next message explicitly confirms that exact, window-bound action.
 Password fields (flagged by Windows itself) are never typed into.
 """
 
@@ -42,7 +41,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "desktop_click",
-            "description": "Really click (with the mouse) a button/link/menu item by its visible name in a desktop app window.",
+            "description": "Prepare a click on one uniquely named visible button/link/menu item. The user must confirm before input is sent.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -59,7 +58,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "desktop_type",
-            "description": "Type text with the real keyboard into a field (by its name) or the focused field of a desktop app.",
+            "description": "Prepare typing into an exactly named, non-password text field. The user must confirm before input is sent.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -67,7 +66,7 @@ TOOLS = [
                     "field": {"type": "string"},
                     "app": {"type": "string"},
                 },
-                "required": ["text"],
+                "required": ["text", "field"],
             },
         },
     },
@@ -75,7 +74,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "desktop_keys",
-            "description": "Press a real key or shortcut in a desktop app, e.g. 'f12', 'ctrl+s', 'ctrl+shift+i', 'enter', 'alt+tab'.",
+            "description": "Prepare a key or shortcut for an exactly identified desktop window. The user must confirm before input is sent.",
             "parameters": {
                 "type": "object",
                 "properties": {"keys": {"type": "string"}, "app": {"type": "string"}},
@@ -85,22 +84,6 @@ TOOLS = [
     },
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
-
-_RISKY = re.compile(
-    r"\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|"
-    r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b",
-    re.I,
-)
-_RISKY_KEYS = {
-    "alt+f4",
-    "ctrl+w",
-    "ctrl+shift+w",
-    "shift+delete",
-    "delete",
-    "ctrl+shift+delete",
-    "ctrl+alt+delete",
-    "win+l",
-}
 
 _VK = {
     "ctrl": 0x11,
@@ -134,6 +117,94 @@ _user32 = ctypes.windll.user32
 _kernel32 = ctypes.windll.kernel32
 
 
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", w.LONG),
+        ("dy", w.LONG),
+        ("mouseData", w.DWORD),
+        ("dwFlags", w.DWORD),
+        ("time", w.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", w.WORD),
+        ("wScan", w.WORD),
+        ("dwFlags", w.DWORD),
+        ("time", w.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [
+        ("mi", _MOUSEINPUT),
+        ("ki", _KEYBDINPUT),
+        ("padding", ctypes.c_byte * 32),
+    ]
+
+
+class _INPUT(ctypes.Structure):
+    _fields_ = [("type", w.DWORD), ("u", _INPUTUNION)]
+
+
+def _send_inputs(inputs: list[_INPUT]) -> None:
+    if not inputs:
+        return
+    batch = (_INPUT * len(inputs))(*inputs)
+    sent = _user32.SendInput(len(inputs), batch, ctypes.sizeof(_INPUT))
+    if sent != len(inputs):
+        pending_keys: dict[tuple[int, int], _INPUT] = {}
+        pending_mouse: dict[int, _INPUT] = {}
+        for event in inputs[:sent]:
+            if event.type == 1:
+                key = (event.u.ki.wVk, event.u.ki.wScan)
+                if event.u.ki.dwFlags & 0x0002:
+                    pending_keys.pop(key, None)
+                else:
+                    pending_keys[key] = _keyboard_input(
+                        event.u.ki.wVk,
+                        event.u.ki.dwFlags | 0x0002,
+                        event.u.ki.wScan,
+                    )
+            elif event.type == 0:
+                flags = event.u.mi.dwFlags
+                if flags in (0x0002, 0x0008):
+                    pending_mouse[flags] = _mouse_input(
+                        0x0004 if flags == 0x0002 else 0x0010
+                    )
+                elif flags in (0x0004, 0x0010):
+                    pending_mouse.pop(0x0002 if flags == 0x0004 else 0x0008, None)
+        releases = list(pending_keys.values()) + list(pending_mouse.values())
+        released = _user32.SendInput(
+            len(releases),
+            (_INPUT * len(releases))(*releases) if releases else None,
+            ctypes.sizeof(_INPUT),
+        ) if releases else 0
+        detail = " Synthetic input release also failed." if releases and released != len(releases) else ""
+        raise OSError(
+            f"Windows accepted {sent} of {len(inputs)} input events.{detail}"
+        )
+
+
+def _keyboard_input(vk: int, flags: int = 0, scan: int = 0) -> _INPUT:
+    return _INPUT(
+        type=1,
+        u=_INPUTUNION(
+            ki=_KEYBDINPUT(vk, scan, flags, 0, 0),
+        ),
+    )
+
+
+def _mouse_input(flags: int) -> _INPUT:
+    return _INPUT(
+        type=0,
+        u=_INPUTUNION(mi=_MOUSEINPUT(0, 0, 0, flags, 0, 0)),
+    )
+
+
 # -- real input --------------------------------------------------------------------
 
 
@@ -162,11 +233,6 @@ def focus(hwnd: int) -> bool:
         for t in {fg_thread, target_thread} - {me}:
             _user32.AttachThreadInput(me, t, False)
     time.sleep(0.15)
-    if _user32.GetForegroundWindow() != hwnd:  # last resort: the Alt-tap unlock
-        _user32.keybd_event(0x12, 0, 0, 0)
-        _user32.keybd_event(0x12, 0, 2, 0)
-        _user32.SetForegroundWindow(hwnd)
-        time.sleep(0.15)
     return _user32.GetForegroundWindow() == hwnd
 
 
@@ -181,49 +247,39 @@ def press(combo: str) -> None:
             vks.append(ord(k.upper()))
         else:
             raise ValueError(f"Unknown key: {k}")
-    for vk in vks:
-        _user32.keybd_event(vk, 0, 0, 0)
-    for vk in reversed(vks):
-        _user32.keybd_event(vk, 0, 2, 0)
+    _send_inputs(
+        [_keyboard_input(vk) for vk in vks]
+        + [_keyboard_input(vk, 0x0002) for vk in reversed(vks)]
+    )
 
 
 def click_at(x: int, y: int, *, double: bool = False, right: bool = False) -> None:
     """Move the real mouse to screen point (x, y) and click."""
     down, up = (0x0008, 0x0010) if right else (0x0002, 0x0004)
-    _user32.SetCursorPos(int(x), int(y))
+    if not _user32.SetCursorPos(int(x), int(y)):
+        raise OSError("Windows could not move the pointer to the target control.")
     time.sleep(0.05)
+    inputs = []
     for _ in range(2 if double else 1):
-        _user32.mouse_event(down, 0, 0, 0, 0)
-        _user32.mouse_event(up, 0, 0, 0, 0)
-        time.sleep(0.05)
+        inputs.extend((_mouse_input(down), _mouse_input(up)))
+    _send_inputs(inputs)
+    time.sleep(0.05)
 
 
 def type_text(text: str) -> None:
     """Type any Unicode text with real key events (no clipboard involved)."""
-
-    class KEYBDINPUT(ctypes.Structure):
-        _fields_ = [
-            ("wVk", w.WORD),
-            ("wScan", w.WORD),
-            ("dwFlags", w.DWORD),
-            ("time", w.DWORD),
-            ("dwExtraInfo", ctypes.POINTER(w.ULONG)),
-        ]
-
-    class _U(ctypes.Union):
-        _fields_ = [("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
-
-    class INPUT(ctypes.Structure):
-        _fields_ = [("type", w.DWORD), ("u", _U)]
-
+    inputs = []
     for ch in text:
         if ch == "\n":
-            press("enter")
+            inputs.extend((_keyboard_input(_VK["enter"]), _keyboard_input(_VK["enter"], 0x0002)))
             continue
-        for flags in (0x0004, 0x0004 | 0x0002):  # KEYEVENTF_UNICODE (+ KEYUP)
-            inp = INPUT(type=1, u=_U(ki=KEYBDINPUT(0, ord(ch), flags, 0, None)))
-            _user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
-        time.sleep(0.005)
+        inputs.extend(
+            (
+                _keyboard_input(0, 0x0004, ord(ch)),
+                _keyboard_input(0, 0x0004 | 0x0002, ord(ch)),
+            )
+        )
+    _send_inputs(inputs)
 
 
 # -- UI Automation -----------------------------------------------------------------
@@ -253,18 +309,10 @@ def _window(app: str) -> Any:
     return auto.ControlFromHandle(hwnd) if hwnd else None
 
 
-# Enumerating windows through UI Automation took ~4 s per call here; the plain
-# Win32 window list is milliseconds. Matches remembered per app name.
-_HWNDS: dict[str, int] = {}
-
-
 def _find_hwnd(want: str, alias: str) -> int | None:
-    cached = _HWNDS.get(want)
-    if cached and _user32.IsWindow(cached) and _user32.IsWindowVisible(cached):
-        return cached
     fg = _user32.GetForegroundWindow()
     exes: dict[int, str] = {}
-    best: list[int] = []
+    candidates: list[int] = []
 
     @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     def each(hwnd: int, _lp: int) -> bool:
@@ -286,15 +334,13 @@ def _find_hwnd(want: str, alias: str) -> int | None:
         # UWP apps (Calculator, Settings) live in an ApplicationFrameHost window
         # titled with the app's name, so the title match covers them.
         if exe == alias or (alias and alias in exe) or want in buf.value.lower():
-            if not best or hwnd == fg:
-                best[:] = [hwnd]
+            candidates.append(hwnd)
         return True
 
     _user32.EnumWindows(each, 0)
-    if best:
-        _HWNDS[want] = best[0]
-        return best[0]
-    return None
+    if fg in candidates:
+        return fg
+    return candidates[0] if len(candidates) == 1 else None
 
 
 _CLICKABLE = {
@@ -319,23 +365,13 @@ class _El(NamedTuple):
     x: int  # screen point to click (centre of the control)
     y: int
     password: bool
+    automation_id: str
+    rectangle: tuple[int, int, int, int]
 
 
-# Walking a window's accessibility tree over COM is slow (seconds for big
-# apps), so each window is scanned once into plain data and reused for 15 s.
-# ponytail: positions can go stale if the window moves within that window of
-# time; a name that isn't found triggers one fresh scan.
-_CACHE: dict[int, tuple[float, list[_El]]] = {}
-_TTL_S = 15
-
-
-def _snapshot(win: Any, fresh: bool = False) -> list[_El]:
+def _snapshot(win: Any) -> list[_El]:
     import uiautomation as auto
 
-    hwnd, now = win.NativeWindowHandle, time.monotonic()
-    hit = _CACHE.get(hwnd)
-    if hit and not fresh and now - hit[0] < _TTL_S:
-        return hit[1]
     els: list[_El] = []
     for ctrl, _depth in auto.WalkControl(win, maxDepth=25):
         if ctrl.ControlTypeName in _CLICKABLE and ctrl.Name:
@@ -350,32 +386,101 @@ def _snapshot(win: Any, fresh: bool = False) -> list[_El]:
                     (r.left + r.right) // 2,
                     (r.top + r.bottom) // 2,
                     kind == "Edit" and bool(getattr(ctrl, "IsPassword", False)),
+                    str(getattr(ctrl, "AutomationId", "") or ""),
+                    (r.left, r.top, r.right, r.bottom),
                 )
             )
             if len(els) >= 400:
                 break
-    _CACHE[hwnd] = (now, els)
     return els
 
 
 def _elements(win: Any, limit: int = 80) -> list[_El]:
-    return _snapshot(win, fresh=True)[:limit]
+    return _snapshot(win)[:limit]
 
 
 def _find(win: Any, name: str) -> _El | None:
-    want = name.lower().strip()
-    for fresh in (False, True):
-        exact = partial = None
-        for el in _snapshot(win, fresh=fresh):
-            label = el.name.lower().strip()
-            if label == want:
-                exact = el
-                break
-            if partial is None and want in label:
-                partial = el
-        if exact or partial:
-            return exact or partial
-    return None
+    want = name.casefold().strip()
+    matches = [
+        el for el in _snapshot(win) if el.name.casefold().strip() == want
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"More than one visible control is named {name!r}.")
+    return matches[0] if matches else None
+
+
+def _window_identity(win: Any) -> dict[str, Any]:
+    hwnd = int(win.NativeWindowHandle)
+    pid = w.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not pid.value:
+        raise ValueError("Could not identify the target window process.")
+    process = psutil.Process(pid.value)
+    return {
+        "hwnd": hwnd,
+        "pid": int(pid.value),
+        "created": process.create_time(),
+        "title": str(win.Name or ""),
+    }
+
+
+def _expected_window(args: dict[str, Any]) -> Any:
+    import uiautomation as auto
+
+    identity = args.get("expected_window")
+    if not isinstance(identity, dict):
+        raise ValueError("The approved action has no bound window identity.")
+    hwnd = identity.get("hwnd")
+    if not isinstance(hwnd, int) or hwnd <= 0 or not _user32.IsWindow(hwnd):
+        raise ValueError("The approved target window is no longer available.")
+    win = auto.ControlFromHandle(hwnd)
+    if win is None:
+        raise ValueError("The approved target window is no longer available.")
+    current = _window_identity(win)
+    if current != identity:
+        raise ValueError("The approved target window changed before execution.")
+    return win
+
+
+def _matches_expected(element: _El, expected: Any) -> bool:
+    if not isinstance(expected, dict):
+        return False
+    return (
+        element.name == expected.get("name")
+        and element.type == expected.get("type")
+        and element.automation_id == expected.get("automation_id")
+        and list(element.rectangle) == expected.get("rectangle")
+        and not element.password
+    )
+
+
+def _element_identity(element: _El) -> dict[str, Any]:
+    return {
+        "name": element.name,
+        "type": element.type,
+        "automation_id": element.automation_id,
+        "rectangle": list(element.rectangle),
+    }
+
+
+def _normalize_keys(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 64:
+        raise ValueError("A valid key or key combination is required.")
+    keys = [key.strip().lower() for key in value.split("+")]
+    if any(not key for key in keys) or len(set(keys)) != len(keys):
+        raise ValueError("The key combination is malformed.")
+    for key in keys:
+        if key not in _VK and not (len(key) == 1 and key.isalnum()):
+            raise ValueError(f"Unknown key: {key}")
+    return "+".join(keys)
+
+
+def _confirmation(action: str, args: dict[str, Any], summary: str) -> dict[str, Any]:
+    return {
+        "confirm": f"{summary} Say yes to perform this exact action, or cancel.",
+        "action": action,
+        "args": args,
+    }
 
 
 # -- tools -------------------------------------------------------------------------
@@ -387,15 +492,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     with auto.UIAutomationInitializerInThread():
         app = str(args.get("app", "") or "")
         if name == "desktop_keys":
-            combo = str(args.get("keys", "")).strip().lower().replace(" ", "")
-            if combo in _RISKY_KEYS:
-                return {
-                    "confirm": f"I'm about to press {combo} in {app or 'the active window'}. That can close or delete "
-                    "things. Say yes to press it, or cancel.",
-                    "action": "keys",
-                    "args": {"keys": combo, "app": app},
-                }
-            return execute("keys", {"keys": combo, "app": app})
+            combo = _normalize_keys(args.get("keys"))
 
         win = _window(app)
         if win is None:
@@ -408,47 +505,68 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             }  # untrusted, like a web page
 
         if name == "desktop_click":
-            target = str(args.get("name", "")).strip()[:100]
-            ctrl = _find(win, target) if target else None
+            target = args.get("name")
+            if not isinstance(target, str) or not target.strip() or len(target) > 100:
+                return "A visible control name of 1–100 characters is required."
+            ctrl = _find(win, target)
             if ctrl is None:
                 return f"I couldn't find “{target}” in {win.Name}. Try desktop_elements to see what's there."
+            double = args.get("double", False)
+            right = args.get("right", False)
+            if not isinstance(double, bool) or not isinstance(right, bool):
+                return "Click options must be boolean values."
             payload = {
-                "name": target,
+                "name": ctrl.name,
                 "app": app,
-                "double": bool(args.get("double")),
-                "right": bool(args.get("right")),
+                "double": double,
+                "right": right,
+                "expected_window": _window_identity(win),
+                "expected_element": _element_identity(ctrl),
             }
-            if _RISKY.search(ctrl.name or target):
-                return {
-                    "confirm": f"I'm about to click “{ctrl.name}” in {win.Name}. That may delete, send, buy, install "
-                    "or change something. Say yes to click it, or cancel.",
-                    "action": "click",
-                    "args": payload,
-                }
-            return execute("click", payload)
+            click_type = "double-click" if double else "right-click" if right else "click"
+            return _confirmation(
+                "click",
+                payload,
+                f"I'm about to {click_type} “{ctrl.name}” in “{win.Name}”.",
+            )
 
         if name == "desktop_type":
-            text, field = (
-                str(args.get("text", ""))[:2000],
-                str(args.get("field", "") or "").strip(),
-            )
+            text, field = args.get("text"), args.get("field")
+            if not isinstance(text, str) or not text or len(text) > 2000:
+                return "Text must contain 1–2000 characters."
+            if not isinstance(field, str) or not field.strip() or len(field) > 100:
+                return "Name the exact text field before typing."
             if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
                 return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
-            if field:
-                ctrl = _find(win, field)
-                if ctrl is None:
-                    return f"I couldn't find a field called {field} in {win.Name}."
-                if ctrl.password:
-                    return "That's a password field, so I won't type into it. Please type it yourself."
-                focus(win.NativeWindowHandle)
-                click_at(ctrl.x, ctrl.y)
-            elif not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
-            focused = auto.GetFocusedControl()
-            if focused is not None and getattr(focused, "IsPassword", False):
-                return "The focused field is a password field, so I won't type into it."
-            type_text(text)
-            return f"Typed into {field or win.Name}."
+            ctrl = _find(win, field)
+            if ctrl is None:
+                return f"I couldn't find a field called {field} in {win.Name}."
+            if ctrl.type not in {"Edit", "ComboBox"} or ctrl.password:
+                return "The named control is not a supported, non-password text field."
+            payload = {
+                "text": text,
+                "field": ctrl.name,
+                "app": app,
+                "expected_window": _window_identity(win),
+                "expected_element": _element_identity(ctrl),
+            }
+            return _confirmation(
+                "type",
+                payload,
+                f"I'm about to type {text!r} into “{ctrl.name}” in “{win.Name}”.",
+            )
+
+        if name == "desktop_keys":
+            payload = {
+                "keys": combo,
+                "app": app,
+                "expected_window": _window_identity(win),
+            }
+            return _confirmation(
+                "keys",
+                payload,
+                f"I'm about to press {combo} in “{win.Name}”.",
+            )
 
     return f"Unknown desktop tool {name}"
 
@@ -457,28 +575,55 @@ def execute(action: str, args: dict[str, Any]) -> str:
     import uiautomation as auto
 
     with auto.UIAutomationInitializerInThread():
-        win = _window(args.get("app", ""))
+        win = _expected_window(args)
+        hwnd = int(win.NativeWindowHandle)
         if action == "keys":
-            if win is not None and not focus(win.NativeWindowHandle):
+            if not focus(hwnd) or _user32.GetForegroundWindow() != hwnd:
                 return f"Windows wouldn't let me focus {win.Name}."
             press(args["keys"])
-            return f"Pressed {args['keys']}" + (
-                f" in {win.Name}." if win is not None else "."
-            )
-        if action == "click":
-            if win is None:
-                return "That window is gone."
-            ctrl = _find(win, args["name"])
-            if ctrl is None:
-                return f"“{args['name']}” is no longer there."
-            focus(win.NativeWindowHandle)
+            return f"Keyboard input was sent to “{win.Name}”; the resulting app state was not independently verified."
+        if action in {"click", "type"}:
+            element_name = args.get("name") if action == "click" else args.get("field")
+            ctrl = _find(win, element_name)
+            if ctrl is None or not _matches_expected(ctrl, args.get("expected_element")):
+                raise ValueError("The approved control changed or moved; no input was sent.")
+            if not focus(hwnd) or _user32.GetForegroundWindow() != hwnd:
+                raise ValueError(f"Windows wouldn't let me focus {win.Name}; no input was sent.")
+            current = _find(_expected_window(args), element_name)
+            if current is None or not _matches_expected(
+                current, args.get("expected_element")
+            ):
+                raise ValueError("The approved control changed after focus; no input was sent.")
             click_at(
-                ctrl.x,
-                ctrl.y,
+                current.x,
+                current.y,
                 double=args.get("double", False),
                 right=args.get("right", False),
             )
-            return f"Clicked “{ctrl.name}” in {win.Name}."
+            if action == "click":
+                return f"Click input was sent to “{ctrl.name}” in “{win.Name}”; the resulting app state was not independently verified."
+
+            time.sleep(0.1)
+            focused = auto.GetFocusedControl()
+            expected = args["expected_element"]
+            if (
+                focused is None
+                or getattr(focused, "IsPassword", False)
+                or str(getattr(focused, "Name", "")).strip() != expected["name"]
+                or str(getattr(focused, "ControlTypeName", "")).removesuffix("Control")
+                != expected["type"]
+                or (
+                    expected["automation_id"]
+                    and str(getattr(focused, "AutomationId", "") or "")
+                    != expected["automation_id"]
+                )
+            ):
+                raise ValueError("The focused target is unavailable or password-protected; no text was sent.")
+            focused_pid = getattr(focused, "ProcessId", None)
+            if focused_pid is not None and int(focused_pid) != args["expected_window"]["pid"]:
+                raise ValueError("Focus moved to a different process; no text was sent.")
+            type_text(args["text"])
+            return f"Text input was sent to “{ctrl.name}” in “{win.Name}”; the resulting app state was not independently verified."
     return f"Unknown desktop action {action}"
 
 
@@ -490,8 +635,6 @@ if __name__ == "__main__":  # read-only self-check: what's in the active window?
         print("active window:", win.Name if win else None)
         print([e.name for e in _elements(win, 15)] if win else [])
         print(
-            "press parse:",
-            [k for k in ("f12", "ctrl+shift+i", "alt+f4")],
-            "risky alt+f4:",
-            "alt+f4" in _RISKY_KEYS,
+            "keys accepted for confirmation:",
+            [combo for combo in ("f12", "ctrl+shift+i", "alt+f4") if _normalize_keys(combo)],
         )

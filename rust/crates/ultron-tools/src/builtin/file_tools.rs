@@ -123,7 +123,9 @@ impl BaseTool for FileReadTool {
             if meta.len() > MAX_FILE_READ_BYTES {
                 return Ok(ToolResult::failure(
                     "file_read",
-                    format!("Access denied: '{path_str}' exceeds {MAX_FILE_READ_BYTES} bytes limit"),
+                    format!(
+                        "Access denied: '{path_str}' exceeds {MAX_FILE_READ_BYTES} bytes limit"
+                    ),
                 ));
             }
         }
@@ -173,7 +175,10 @@ impl BaseTool for FileWriteTool {
                 format!("Access denied: '{path_str}' is a sensitive file"),
             ));
         }
-        if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        if path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
             return Ok(ToolResult::failure(
                 "file_write",
                 "Access denied: parent directory traversal ('..') is not permitted",

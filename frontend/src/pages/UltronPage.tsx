@@ -12,6 +12,7 @@ import {
   isModelTermsRequiredError,
   resolveVoiceFallbackModels,
 } from '../lib/voice-model';
+import type { ModeProfile } from '../lib/modes';
 import { useAppStore } from '../lib/store';
 
 /**
@@ -136,7 +137,7 @@ function loadSettings(): Settings {
   }
 }
 
-function systemPrompt(s: Settings): string {
+function systemPrompt(s: Settings, mode: ModeProfile): string {
   const length =
     s.replyStyle === 'short'
       ? 'Reply in one to three short spoken sentences.'
@@ -149,7 +150,8 @@ function systemPrompt(s: Settings): string {
         : 'Always reply in English.';
   return (
     'Your name is FENRIR: energetic, cheerful, warm, confident, witty, naturally conversational, and highly capable. Keep this same recognizable personality in chat and agent work; do not become robotic or unnecessarily terse. Give detailed answers when useful. You are speaking out loud. ' +
-    'Normal is balanced and friendly; Jarvis is polished and professional; Ultron is assertive and strategic; Dark Fenrir is intense and theatrically dark-humored without threats; Tactical is mission-focused and structured. These profiles never erase the shared FENRIR personality. On serious topics, reduce jokes and prioritize clarity. ' +
+    `Selected persona [${mode.persona_label}]: ${mode.persona_description} The persona changes speaking tone only. ` +
+    `Selected work mode [${mode.work_label}]: ${mode.work_description} Apply its approach, priorities, and response structure through the selected persona. Keep the shared FENRIR voice and answer quality unchanged; never let a mode replace that voice. On serious topics, reduce jokes and prioritize clarity. ` +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
     'If asked who you are or who made you, say exactly: I am FENRIR, an Artificial Intelligence created by your creator. ' +
     'Speech-to-text can mishear; if a request looks garbled, briefly ask the user to repeat it. ' +
@@ -654,6 +656,7 @@ export function UltronPage() {
       const abort = new AbortController();
       abortRef.current = abort;
       const s = settingsRef.current;
+      const appState = useAppStore.getState();
       orbRef.current.effort = 'easy';
       orbRef.current.tools = 0;
       go('thinking');
@@ -667,7 +670,7 @@ export function UltronPage() {
         { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
         { role: 'assistant', content: `I am FENRIR, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
-      const messages = [{ role: 'system', content: systemPrompt(s) }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
+      const messages = [{ role: 'system', content: systemPrompt(s, appState.modeProfile) }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
 
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
@@ -696,7 +699,6 @@ export function UltronPage() {
         temperature: 0.6,
         max_tokens: s.replyStyle === 'short' ? 300 : 512,
       };
-      const appState = useAppStore.getState();
       const allowCloud = appState.modeProfile.allow_cloud;
       const fallbackModels = resolveVoiceFallbackModels(
         s.model,

@@ -107,12 +107,14 @@ impl BaseTool for ShellExecTool {
 
         // Drain stdout/stderr concurrently to avoid OS pipe-buffer deadlock
         // when a child writes more than the pipe capacity before exiting.
-        let stdout_handle = child.stdout.take().map(|r| {
-            std::thread::spawn(move || read_capped(r, MAX_SHELL_OUTPUT_BYTES))
-        });
-        let stderr_handle = child.stderr.take().map(|r| {
-            std::thread::spawn(move || read_capped(r, MAX_SHELL_OUTPUT_BYTES))
-        });
+        let stdout_handle = child
+            .stdout
+            .take()
+            .map(|r| std::thread::spawn(move || read_capped(r, MAX_SHELL_OUTPUT_BYTES)));
+        let stderr_handle = child
+            .stderr
+            .take()
+            .map(|r| std::thread::spawn(move || read_capped(r, MAX_SHELL_OUTPUT_BYTES)));
 
         let start = Instant::now();
         let status = loop {
@@ -155,9 +157,8 @@ impl BaseTool for ShellExecTool {
         let stderr = String::from_utf8_lossy(&stderr_bytes);
         let exit_code = status.code().unwrap_or(-1);
 
-        let content = format!(
-            "Exit code: {exit_code}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
-        );
+        let content =
+            format!("Exit code: {exit_code}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
 
         if status.success() {
             Ok(ToolResult::success("shell_exec", content))
@@ -174,9 +175,13 @@ mod tests {
     #[test]
     fn test_shell_rejects_empty_and_nul() {
         let tool = ShellExecTool;
-        let r1 = tool.execute(&serde_json::json!({"command": "   "})).unwrap();
+        let r1 = tool
+            .execute(&serde_json::json!({"command": "   "}))
+            .unwrap();
         assert!(!r1.success);
-        let r2 = tool.execute(&serde_json::json!({"command": "echo hi\0id"})).unwrap();
+        let r2 = tool
+            .execute(&serde_json::json!({"command": "echo hi\0id"}))
+            .unwrap();
         assert!(!r2.success);
     }
 
@@ -184,7 +189,9 @@ mod tests {
     fn test_shell_rejects_invalid_cwd() {
         let tool = ShellExecTool;
         let r = tool
-            .execute(&serde_json::json!({"command": "echo ok", "cwd": "/nonexistent_fenrir_dir_12345"}))
+            .execute(
+                &serde_json::json!({"command": "echo ok", "cwd": "/nonexistent_fenrir_dir_12345"}),
+            )
             .unwrap();
         assert!(!r.success);
     }

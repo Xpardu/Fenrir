@@ -16,10 +16,11 @@ use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC,
-    MONITORINFO, MONITOR_DEFAULTTONULL,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
 };
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcessId, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -28,8 +29,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_WHEEL, MOUSEINPUT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+    EnumWindows, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetForegroundWindow,
+    ShowWindow, SW_RESTORE,
 };
 
 #[link(name = "user32")]
@@ -47,6 +49,18 @@ pub struct CapturedFrame {
     pub frame: FrameIdentity,
     pub pixel_hash: String,
     pub pixel_hash_available: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientGeometry {
+    pub screen_x: i32,
+    pub screen_y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub monitor_x: i32,
+    pub monitor_y: i32,
+    pub monitor_width: u32,
+    pub monitor_height: u32,
 }
 
 /// A Windows.Graphics.Capture session for exactly one pinned HWND.
@@ -506,6 +520,104 @@ pub fn window_identity(hwnd: HWND, app_id: &str) -> Result<WindowIdentity, Strin
     }
 }
 
+pub fn list_windows() -> Result<Vec<WindowIdentity>, String> {
+    let mut windows: Vec<WindowIdentity> = Vec::new();
+    let result = unsafe {
+        EnumWindows(
+            Some(collect_top_level_window),
+            &mut windows as *mut Vec<WindowIdentity> as isize,
+        )
+    };
+    if result == 0 {
+        return Err("Could not enumerate desktop windows".into());
+    }
+    windows.sort_by(|left, right| left.title.cmp(&right.title));
+    Ok(windows)
+}
+
+pub fn client_geometry(pinned: &WindowIdentity) -> Result<ClientGeometry, String> {
+    let current = revalidate_window(pinned)?;
+    let hwnd = current
+        .hwnd
+        .ok_or_else(|| "Pinned HWND is missing".to_string())? as HWND;
+    unsafe {
+        let mut client = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(hwnd, &mut client) == 0 {
+            return Err("Could not resolve target client rectangle".into());
+        }
+        let mut origin = POINT { x: 0, y: 0 };
+        if ClientToScreen(hwnd, &mut origin) == 0 {
+            return Err("Could not resolve target client screen origin".into());
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return Err("Could not resolve target monitor".into());
+        }
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            rcMonitor: RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            rcWork: RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            dwFlags: 0,
+        };
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return Err("Could not read target monitor geometry".into());
+        }
+        Ok(ClientGeometry {
+            screen_x: origin.x,
+            screen_y: origin.y,
+            width: (client.right - client.left).max(0) as u32,
+            height: (client.bottom - client.top).max(0) as u32,
+            monitor_x: info.rcMonitor.left,
+            monitor_y: info.rcMonitor.top,
+            monitor_width: (info.rcMonitor.right - info.rcMonitor.left).max(0) as u32,
+            monitor_height: (info.rcMonitor.bottom - info.rcMonitor.top).max(0) as u32,
+        })
+    }
+}
+
+unsafe extern "system" fn collect_top_level_window(hwnd: HWND, lparam: isize) -> BOOL {
+    if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
+        return 1;
+    }
+    let Some(windows) = (lparam as *mut Vec<WindowIdentity>).as_mut() else {
+        return 0;
+    };
+    let mut pid = 0_u32;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid == 0 || pid == GetCurrentProcessId() || hwnd_text(hwnd).is_none() {
+        return 1;
+    }
+    let Some(image_path) = process_image_path(pid) else {
+        return 1;
+    };
+    let app_id = std::path::Path::new(&image_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&image_path)
+        .to_string();
+    if let Ok(identity) = window_identity(hwnd, &app_id) {
+        if identity.is_complete() && windows.len() < 128 {
+            windows.push(identity);
+        }
+    }
+    1
+}
+
 /// Revalidate an already pinned window. PID, process creation time, HWND,
 /// session_id and title must all remain consistent.
 pub fn revalidate_window(pinned: &WindowIdentity) -> Result<WindowIdentity, String> {
@@ -536,6 +648,21 @@ pub fn revalidate_window(pinned: &WindowIdentity) -> Result<WindowIdentity, Stri
         return Err("Pinned target title drifted".into());
     }
     Ok(current)
+}
+
+pub fn activate_window(pinned: &WindowIdentity) -> Result<WindowIdentity, String> {
+    let current = revalidate_window(pinned)?;
+    let hwnd = current
+        .hwnd
+        .ok_or_else(|| "Pinned HWND is missing".to_string())? as HWND;
+    unsafe {
+        ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let activated = revalidate_window(&current)?;
+    foreground_matches(&activated)?;
+    Ok(activated)
 }
 
 fn get_client_size(hwnd: HWND) -> Result<(u32, u32), String> {
@@ -759,10 +886,7 @@ impl WindowsUiaBackend {
         })
     }
 
-    pub fn with_emergency_stop(
-        mut self,
-        emergency: std::sync::Arc<super::EmergencyStop>,
-    ) -> Self {
+    pub fn with_emergency_stop(mut self, emergency: std::sync::Arc<super::EmergencyStop>) -> Self {
         self.emergency = Some(emergency);
         self
     }
@@ -1178,10 +1302,7 @@ impl WindowsInputBackend {
         })
     }
 
-    pub fn with_emergency_stop(
-        mut self,
-        emergency: std::sync::Arc<super::EmergencyStop>,
-    ) -> Self {
+    pub fn with_emergency_stop(mut self, emergency: std::sync::Arc<super::EmergencyStop>) -> Self {
         self.emergency = Some(emergency);
         self
     }
@@ -1532,7 +1653,9 @@ impl ComputerUseBackend for WindowsInputBackend {
         // Post-action target revalidation: detect window swap/termination after dispatch.
         if let Err(error) = revalidate_window(&self.pinned) {
             let _ = self.release_all();
-            return Err(format!("Post-action WindowIdentity verification failed: {error}"));
+            return Err(format!(
+                "Post-action WindowIdentity verification failed: {error}"
+            ));
         }
         Ok(BackendResult::Executed {
             command: command.target_description(),
